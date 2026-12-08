@@ -86,6 +86,33 @@ test('a result with no year in its link is verified using the film page', async 
   assert.equal(otherButton.dataset.status, 'not-found');
 });
 
+test('Kinogo distinguishes the film and series named Полярный from 2019', async () => {
+  const seriesUrl = 'https://kinogo.media/7964-poljarnyj.html';
+  const filmUrl = 'https://kinogo.media/14133-poljarnyj.html';
+  context.DOMParser = DOMParser;
+
+  for (const linkTitle of ['Полярный', 'Полярный (2019)']) {
+    context.sendKinogoRequest = async (message) => {
+      if (message.type === 'check-kinogo-title') {
+        return { html: `<html><body><main id="dle-content">
+          <a href="${seriesUrl}">${linkTitle}</a>
+          <a href="${filmUrl}">${linkTitle}</a>
+        </main></body></html>` };
+      }
+      const kind = message.href === seriesUrl ? 'сериал' : 'фильм';
+      return { html: `<html><head><title>Полярный (2019) смотреть онлайн ${kind}</title></head>
+        <body><h1>Полярный (2019)</h1></body></html>` };
+    };
+
+    for (const [kind, href] of [['series', seriesUrl], ['film', filmUrl]]) {
+      const button = { dataset: {} };
+      await checkKinogo(log, { title: 'Полярный', year: '2019', kind }, button);
+      assert.equal(button.dataset.status, 'found');
+      assert.equal(button.href, href);
+    }
+  }
+});
+
 test('search URLs trim and encode titles and pagination stays within the same search', () => {
   assert.equal(context.helpers.kinogoSearchUrl(' Тихий рейс '),
     'https://kinogo.media/search/%D0%A2%D0%B8%D1%85%D0%B8%D0%B9%20%D1%80%D0%B5%D0%B9%D1%81');
@@ -123,7 +150,7 @@ test('search follows pagination and selects the exact title and year on page two
 
 test('old cached matches are rechecked; new matches retain title and year', async () => {
   entries['kinogoLink:557837'] = {
-    href: 'https://kinogo.media/wrong.html', savedAt: Date.now(),
+    href: 'https://kinogo.media/1-wrong.html', savedAt: Date.now(), version: 2, title: 'Резня', year: '2011',
   };
   assert.equal(await readCachedKinogoLink('557837', 'Резня', '2011'), null);
   await cacheFoundKinogoLink('557837', 'https://kinogo.media/carnage-2011.html', 'Резня', '2011');
@@ -287,7 +314,10 @@ test('a missing primary result falls back to a mirror and resolves relative link
     requests.push(message);
     if (message.type === 'check-kinogo-page') return { html: '<html><body><h1>Остановись и гори (2014)</h1></body></html>' };
     return { html: message.origin === 'https://kinogo.online'
-      ? '<html><body><div id="dle-content"><a href="/serialy/35599-ostanovis-i-gori.html">Остановись и гори</a></div></body></html>'
+      ? `<html><body><div id="dle-content">
+        <a href="/filmy/12-ostanovis-i-gori.html">Остановись и гори (2014)</a>
+        <a href="/serialy/35599-ostanovis-i-gori.html">Остановись и гори</a>
+      </div></body></html>`
       : '<html><body><div id="dle-content"></div></body></html>' };
   };
   const button = { dataset: {} };

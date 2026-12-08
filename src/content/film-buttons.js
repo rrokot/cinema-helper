@@ -43,6 +43,18 @@
       ?.textContent.replace(originalTitleLabel, "").trim();
   }
 
+  function readKinogoUrlKind(url) {
+    if (url.origin !== FALLBACK_ORIGIN) return;
+    if (/^\/(?:[^/]+-)?serialy\//.test(url.pathname)) return "series";
+    if (url.pathname.startsWith("/filmy/")) return "film";
+  }
+
+  function readKinogoFilmKind(filmDocument) {
+    const pageTitle = filmDocument.querySelector("title")?.textContent ?? "";
+    if (/смотреть онлайн\s+сериал\s*$/iu.test(pageTitle)) return "series";
+    if (/смотреть онлайн\s+фильм\s*$/iu.test(pageTitle)) return "film";
+  }
+
   function rutrackerSearchUrl(title, year) {
     const url = new URL("https://rutracker.org/forum/tracker.php");
     url.searchParams.set("nm", year ? `${title} ${year}` : title);
@@ -100,7 +112,7 @@
   }
 
   const CACHE_PREFIX = "kinogoLink:";
-  const CACHE_VERSION = 2;
+  const CACHE_VERSION = 3;
   const CACHE_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 
   function isKinogoCacheEntryExpired(entry, now) {
@@ -142,23 +154,30 @@
 
       const linkTitle = parseKinogoLinkTitle(linkText);
       if (normalizeTitle(linkTitle.title) !== normalizedTitle) continue;
+      const kindInUrl = readKinogoUrlKind(url);
+      if (kind && kindInUrl && kind !== kindInUrl) continue;
       seenMatchingTitleUrls.add(url.href);
 
       const yearInUrl = url.href.match(YEAR_IN_FILM_URL)?.[1];
-      if (!year || (linkTitle.year ?? yearInUrl) === expectedYear) {
+      const resultYear = linkTitle.year ?? yearInUrl;
+      const hasMatchingYear = !year || resultYear === expectedYear;
+      if (hasMatchingYear && (!kind || kindInUrl)) {
         exactUrls.push(url.href);
         continue;
       }
 
       const hasYearInSearchResult = splitTitleYear(linkText).year || yearInUrl;
-      if ((!canSuggestRelatedSeries && hasYearInSearchResult) ||
+      if ((!hasMatchingYear && !canSuggestRelatedSeries && hasYearInSearchResult) ||
           seenMatchingTitleUrls.size > MAX_CANDIDATES_FOR_DETAIL_CHECK) continue;
 
       const response = await requestKinogo({ type: "check-kinogo-page", href: url.href });
       if (!response || response.error) throw new Error(response?.error ?? "Не удалось проверить год фильма");
       const filmDocument = new DOMParser().parseFromString(response.html, "text/html");
+      const kindOnPage = readKinogoFilmKind(filmDocument);
+      if (kind && kindOnPage && kind !== kindOnPage) continue;
+
       const releaseYear = readKinogoFilmYear(filmDocument);
-      if (releaseYear === expectedYear) {
+      if (!year || (releaseYear ?? resultYear) === expectedYear) {
         exactUrls.push(url.href);
       } else if (canSuggestRelatedSeries && releaseYear) {
         const candidateOriginalTitle = readKinogoOriginalTitle(filmDocument);

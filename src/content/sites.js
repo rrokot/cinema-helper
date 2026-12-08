@@ -9,10 +9,10 @@
       init(context) {
         mount(context, {
           readFilmPage() {
-            const kinopoiskId = location.pathname.match(/^\/(?:film|series)\/(\d+)/)?.[1];
+            const [, kind, kinopoiskId] = location.pathname.match(/^\/(film|series)\/(\d+)/) ?? [];
             if (!kinopoiskId) return null;
             const { title, year } = splitTitleYear(document.querySelector("h1")?.textContent ?? "");
-            return { pageKey: kinopoiskId, kinopoiskId, title, year };
+            return { pageKey: `${kind}/${kinopoiskId}`, kinopoiskId, title, year, kind };
           },
 
           placeFilmButtons(buttons) {
