@@ -349,3 +349,46 @@ test('a related primary series stays selected until the mirror finds an exact ma
     assert.equal(button.textContent, fallbackIsExact ? 'Kinogo' : 'Kinogo: 2001');
   }
 });
+
+test('the mirror is searched by original title when its Russian title differs from the catalog', async () => {
+  context.DOMParser = DOMParser;
+  const filmPage = (originalTitle, year) => `<html><head><title>Нили (1 сезон) смотреть онлайн бесплатно</title></head>
+    <body><h1>Нили (1 сезон)</h1><div class="sInfo"><span><b>Год выпуска:</b><a>${year}</a></span>
+    <span><b>Зарубежное название:</b>${originalTitle}</span></div></body></html>`;
+  const page = { title: 'Нигли', year: '2026', kind: 'series', originalTitle: 'Neagley' };
+  const cases = [
+    ['Neagley', '2026', 'found', 'Kinogo'],
+    ['Neagley', '2019', 'related', 'Kinogo: 2019'],
+    ['Neagley Returns', '2026', 'not-found', 'Искать на Kinogo'],
+  ];
+  for (const [originalTitle, year, status, label] of cases) {
+    const searches = [];
+    const checkedPages = [];
+    context.sendKinogoRequest = async (message) => {
+      if (message.type === 'check-kinogo-page') {
+        checkedPages.push(message.href);
+        return { html: filmPage(originalTitle, year) };
+      }
+      searches.push([message.origin, message.title, message.page]);
+      return { html: message.title === 'Neagley'
+        ? `<html><body><div id="dle-content">
+          <a href="/filmy/5-neagley.html">Нили (2026)</a>
+          <a href="/serialy/118028-nili.html">Нили (1 сезон)</a>
+          <a href="/serialy/118028-nili.html">Смотреть онлайн</a>
+          <a href="#" onclick="list_submit(2)">2</a>
+        </div></body></html>`
+        : '<html><body><div id="dle-content"></div></body></html>' };
+    };
+    const button = { dataset: {} };
+    await checkKinogo(log, page, button);
+    assert.equal(button.dataset.status, status);
+    assert.equal(button.textContent, label);
+    if (status !== 'not-found') assert.equal(button.href, 'https://kinogo.online/serialy/118028-nili.html');
+    assert.deepEqual(searches, [
+      ['https://kinogo.media', 'Нигли', 1],
+      ['https://kinogo.online', 'Нигли', 1],
+      ['https://kinogo.online', 'Neagley', 1],
+    ]);
+    assert.deepEqual(checkedPages, ['https://kinogo.online/serialy/118028-nili.html']);
+  }
+});

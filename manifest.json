@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Cinema Helper",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Улучшает работу с каталогами фильмов и сайтами для просмотра и скачивания.",
   "permissions": ["storage"],
   "host_permissions": ["https://kinogo.media/*", "https://kinogo.online/*"],
