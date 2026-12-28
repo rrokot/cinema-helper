@@ -3,6 +3,7 @@
   const { PRIMARY_ORIGIN, FALLBACK_ORIGIN, FILM_PATH, MAX_SEARCH_PAGE, allowedUrl } = globalThis.CinemaKinogo;
   const YEAR_IN_FILM_URL = /-(\d{4})(?:\.html|\/|$)/;
   const MAX_CANDIDATES_FOR_DETAIL_CHECK = 5;
+  const ORIGIN_SEARCHABLE_BY_ORIGINAL_TITLE = FALLBACK_ORIGIN;
 
   function normalizeTitle(title) {
     return title
@@ -10,6 +11,10 @@
       .replace(/ё/g, "е")
       .replace(/[^\p{L}\p{N}]+/gu, " ")
       .trim();
+  }
+
+  function isSameTitle(firstTitle, secondTitle) {
+    return normalizeTitle(firstTitle) === normalizeTitle(secondTitle);
   }
 
   function splitTitleYear(text) {
@@ -143,8 +148,7 @@
     resultContainer, { title, year, kind, originalTitle }, origin, relatedSeries, byOriginalTitle,
   ) {
     const exactUrls = [];
-    const seenMatchingTitleUrls = new Set();
-    const normalizedTitle = normalizeTitle(title);
+    const checkedCandidateUrls = new Set();
     const canSuggestRelatedSeries = kind === "series" && originalTitle;
     const expectedYear = String(year);
 
@@ -152,13 +156,13 @@
       const linkText = link.textContent.trim();
       if (!linkText) continue;
       const url = allowedUrl(link.getAttribute("href"), origin);
-      if (!url || !FILM_PATH.test(url.pathname) || seenMatchingTitleUrls.has(url.href)) continue;
+      if (!url || !FILM_PATH.test(url.pathname) || checkedCandidateUrls.has(url.href)) continue;
 
       const linkTitle = parseKinogoLinkTitle(linkText);
-      if (!byOriginalTitle && normalizeTitle(linkTitle.title) !== normalizedTitle) continue;
+      if (!byOriginalTitle && !isSameTitle(linkTitle.title, title)) continue;
       const kindInUrl = readKinogoUrlKind(url);
       if (kind && kindInUrl && kind !== kindInUrl) continue;
-      seenMatchingTitleUrls.add(url.href);
+      checkedCandidateUrls.add(url.href);
 
       const yearInUrl = url.href.match(YEAR_IN_FILM_URL)?.[1];
       const resultYear = linkTitle.year ?? yearInUrl;
@@ -170,7 +174,7 @@
 
       const hasYearInSearchResult = splitTitleYear(linkText).year || yearInUrl;
       if ((!hasMatchingYear && !canSuggestRelatedSeries && hasYearInSearchResult) ||
-          seenMatchingTitleUrls.size > MAX_CANDIDATES_FOR_DETAIL_CHECK) continue;
+          checkedCandidateUrls.size > MAX_CANDIDATES_FOR_DETAIL_CHECK) continue;
 
       const response = await requestKinogo({ type: "check-kinogo-page", href: url.href });
       if (!response || response.error) throw new Error(response?.error ?? "Не удалось проверить год фильма");
@@ -179,8 +183,7 @@
       if (kind && kindOnPage && kind !== kindOnPage) continue;
 
       const originalTitleOnPage = originalTitle && readKinogoOriginalTitle(filmDocument);
-      const hasMatchingOriginalTitle = originalTitleOnPage &&
-        normalizeTitle(originalTitleOnPage) === normalizeTitle(originalTitle);
+      const hasMatchingOriginalTitle = originalTitleOnPage && isSameTitle(originalTitleOnPage, originalTitle);
       if (byOriginalTitle && !hasMatchingOriginalTitle) continue;
 
       const releaseYear = readKinogoFilmYear(filmDocument);
@@ -195,6 +198,7 @@
 
   async function searchKinogoSource(film, origin, byOriginalTitle) {
     const searchTitle = byOriginalTitle ? film.originalTitle : film.title;
+    const everyResultNeedsDetailCheck = byOriginalTitle;
     const pendingPages = [1];
     const visitedPages = new Set();
     const relatedSeries = new Map();
@@ -212,8 +216,7 @@
       const exactUrls = await findExactKinogoFilmUrls(resultContainer, film, origin, relatedSeries, byOriginalTitle);
       if (exactUrls.length === 1) return { status: "found", href: exactUrls[0] };
 
-      // Каждый результат по оригинальному названию требует запроса страницы фильма, поэтому хватает первой страницы.
-      if (resultContainer && !byOriginalTitle) {
+      if (resultContainer && !everyResultNeedsDetailCheck) {
         for (const link of searchDocument.querySelectorAll("a[href]")) {
           const nextPage = searchPageNumber(link.getAttribute("href"), film.title, link.getAttribute("onclick"), origin);
           if (nextPage && !visitedPages.has(nextPage) && !pendingPages.includes(nextPage)) {
@@ -279,12 +282,10 @@
     let fallbackResult = await updateKinogoButtonFromSource(log, film, button, { origin: FALLBACK_ORIGIN });
     if (fallbackResult.status === "found") return;
 
-    // Русское название на Kinogo может отличаться от каталога; по оригинальному ищет только зеркало.
-    const hasDifferentOriginalTitle = film.originalTitle &&
-      normalizeTitle(film.originalTitle) !== normalizeTitle(film.title);
+    const hasDifferentOriginalTitle = film.originalTitle && !isSameTitle(film.originalTitle, film.title);
     if (fallbackResult.status === "not-found" && hasDifferentOriginalTitle) {
       fallbackResult = await updateKinogoButtonFromSource(
-        log, film, button, { origin: FALLBACK_ORIGIN, byOriginalTitle: true },
+        log, film, button, { origin: ORIGIN_SEARCHABLE_BY_ORIGINAL_TITLE, byOriginalTitle: true },
       );
       if (fallbackResult.status === "found") return;
     }
