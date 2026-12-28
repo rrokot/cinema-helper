@@ -14,17 +14,6 @@ h1 {
   font-size: 16px;
 }
 
-fieldset {
-  margin: 12px 0 0;
-  padding: 8px 12px;
-  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
-  border-radius: 6px;
-}
-
-fieldset:disabled {
-  opacity: 0.5;
-}
-
 .row {
   display: flex;
   gap: 8px;

@@ -1,14 +1,29 @@
 const isServiceWorker = typeof importScripts === "function";
-if (isServiceWorker) importScripts("dev-reload.js", "../shared/kinogo.js");
+if (isServiceWorker) importScripts("install-type.js", "dev-reload.js", "../shared/kinogo.js");
 
 const api = globalThis.browser ?? globalThis.chrome;
-const { requestUrl, MAX_RESPONSE_LENGTH, REQUEST_TIMEOUT_MS } = globalThis.CinemaKinogo;
+const { buildRequestUrl, MAX_RESPONSE_LENGTH, REQUEST_TIMEOUT_MS } = globalThis.CinemaKinogo;
+const { isDevelopmentInstall } = globalThis.CinemaInstallType;
 
 const ALLOWED_SENDER_HOSTS = ["kinopoisk.ru", "myshows.me"];
+const DEBUG_SNAPSHOT_KEYS = {
+  "fetch-kinogo-search": "kinogoDebug:search",
+  "fetch-kinogo-film": "kinogoDebug:film",
+};
+
+async function removeDebugSnapshotsFromUserInstall() {
+  if (await isDevelopmentInstall()) return;
+  await api.storage.local.remove(Object.values(DEBUG_SNAPSHOT_KEYS));
+}
 
 api.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") {
     console.log("Cinema Helper installed");
+  }
+  if (reason === "update") {
+    removeDebugSnapshotsFromUserInstall().catch((error) =>
+      console.warn("[cinema-helper] Не удалось удалить диагностику Kinogo", error),
+    );
   }
 });
 
@@ -23,12 +38,12 @@ function isAllowedSender(sender) {
   }
 }
 
-async function saveLastKinogoResponse(requestUrl, response, html, messageType) {
-  const key = messageType === "check-kinogo-title" ? "kinogoDebug:search" : "kinogoDebug:film";
+async function saveDebugSnapshotInDevelopment(url, response, html, messageType) {
   try {
+    if (!(await isDevelopmentInstall())) return;
     await api.storage.local.set({
-      [key]: {
-        requestedUrl: requestUrl.href,
+      [DEBUG_SNAPSHOT_KEYS[messageType]]: {
+        requestedUrl: url.href,
         finalUrl: response.url,
         status: response.status,
         capturedAt: Date.now(),
@@ -40,14 +55,14 @@ async function saveLastKinogoResponse(requestUrl, response, html, messageType) {
   }
 }
 
-async function fetchKinogoHtml(requestUrl, messageType) {
+async function fetchKinogoHtml(url, messageType) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(requestUrl, { credentials: "omit", signal: controller.signal });
-    if (new URL(response.url).origin !== requestUrl.origin) throw new Error("Неожиданный адрес ответа Kinogo");
+    const response = await fetch(url, { credentials: "omit", signal: controller.signal });
+    if (new URL(response.url).origin !== url.origin) throw new Error("Неожиданный адрес ответа Kinogo");
     const html = await response.text();
-    if (html.length <= MAX_RESPONSE_LENGTH) await saveLastKinogoResponse(requestUrl, response, html, messageType);
+    if (html.length <= MAX_RESPONSE_LENGTH) await saveDebugSnapshotInDevelopment(url, response, html, messageType);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (html.length > MAX_RESPONSE_LENGTH) throw new Error("Слишком большой ответ от Kinogo");
     return html;
@@ -58,7 +73,7 @@ async function fetchKinogoHtml(requestUrl, messageType) {
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || !isAllowedSender(sender)) return false;
-  const url = requestUrl(message);
+  const url = buildRequestUrl(message);
   if (!url) return false;
 
   fetchKinogoHtml(url, message.type)

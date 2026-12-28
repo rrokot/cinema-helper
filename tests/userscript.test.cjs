@@ -38,13 +38,11 @@ async function openKinopoiskInTampermonkey(values, requests) {
         } else if (origin === 'https://kinogo.online') {
           body = '<div id="dle-content"><a href="/123-reznja.html">Резня</a></div>';
         }
-        const response = Promise.resolve({
+        return Promise.resolve({
           finalUrl: request.url,
           status: 200,
           responseText: `<html><body>${body}</body></html>`,
         });
-        response.abort = () => {};
-        return response;
       },
       async getValues(keysOrDefaults) {
         const defaults = Array.isArray(keysOrDefaults) ? {} : keysOrDefaults;
@@ -80,6 +78,7 @@ test('Tampermonkey uses the mirror, keeps its link cache and reloads when toggle
     cachedFilmUrl,
   ]);
   assert.ok(requests.every(({ method, anonymous }) => method === 'GET' && anonymous));
+  assert.ok(requests.every(({ timeout }) => timeout === 12_000));
   assert.equal(firstPage.document.querySelector('.cinema-btn--kinogo').href, cachedFilmUrl);
   assert.equal(values.has('kinogoLink:123'), false);
   assert.equal(values.get('kinogoLink:557837').href, cachedFilmUrl);

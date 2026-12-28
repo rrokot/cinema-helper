@@ -39,7 +39,7 @@ test('Kinogo results match the normalized title and the requested release year',
   context.DOMParser = DOMParser;
   for (const [title, year, linkText, href, status] of results) {
     context.sendKinogoRequest = async (message) => {
-      return { html: message.type === 'check-kinogo-title'
+      return { html: message.type === 'fetch-kinogo-search'
         ? `<html><body><div id="dle-content"><a href="${href}">${linkText}</a></div></body></html>`
         : '<html><body><h1>Резня</h1></body></html>' };
     };
@@ -53,7 +53,7 @@ test('a result with no year in its link is verified using the film page', async 
   const messages = [];
   context.sendKinogoRequest = async (message) => {
     messages.push(message);
-    return { html: message.type === 'check-kinogo-title' ? 'search' : 'detail' };
+    return { html: message.type === 'fetch-kinogo-search' ? 'search' : 'detail' };
   };
   let detailYear = '2011';
   const links = [
@@ -79,7 +79,7 @@ test('a result with no year in its link is verified using the film page', async 
   assert.equal(button.dataset.status, 'found');
   assert.equal(button.href, 'https://kinogo.media/2-reznja.html');
   assert.equal(messages.length, 2);
-  assert.equal(messages[1].type, 'check-kinogo-page');
+  assert.equal(messages[1].type, 'fetch-kinogo-film');
   detailYear = '2009';
   const otherButton = { dataset: {} };
   await updateKinogoButtonFromSource(log, page, otherButton);
@@ -93,7 +93,7 @@ test('Kinogo distinguishes the film and series named Полярный from 2019'
 
   for (const linkTitle of ['Полярный', 'Полярный (2019)']) {
     context.sendKinogoRequest = async (message) => {
-      if (message.type === 'check-kinogo-title') {
+      if (message.type === 'fetch-kinogo-search') {
         return { html: `<html><body><main id="dle-content">
           <a href="${seriesUrl}">${linkTitle}</a>
           <a href="${filmUrl}">${linkTitle}</a>
@@ -203,7 +203,7 @@ test('search verifies the release year of films with identical titles on page tw
   context.DOMParser = DOMParser;
   context.sendKinogoRequest = async (message) => {
     requests.push(message);
-    if (message.type === 'check-kinogo-title') {
+    if (message.type === 'fetch-kinogo-search') {
       return { html: `<html><body>${searchPages[message.page]}</body></html>` };
     }
     const year = releaseYears[new URL(message.href).pathname];
@@ -213,14 +213,14 @@ test('search verifies the release year of films with identical titles on page tw
   await updateKinogoButtonFromSource(log, { title: 'Тихий рейс', year: '2011' }, button);
   assert.equal(button.dataset.status, 'found');
   assert.equal(button.href, 'https://kinogo.media/412-tihij-rejs.html');
-  assert.deepEqual(requests.filter(r => r.type === 'check-kinogo-title').map(r => r.page), [1, 2]);
-  assert.equal(requests.filter(r => r.type === 'check-kinogo-page').length, 3);
+  assert.deepEqual(requests.filter(r => r.type === 'fetch-kinogo-search').map(r => r.page), [1, 2]);
+  assert.equal(requests.filter(r => r.type === 'fetch-kinogo-film').length, 3);
 });
 
 test('series with matching original titles and different years is offered with its year; films remain strict', async () => {
   context.DOMParser = DOMParser;
   context.sendKinogoRequest = async (message) => {
-    return { html: message.type === 'check-kinogo-title'
+    return { html: message.type === 'fetch-kinogo-search'
       ? '<html><body><div id="dle-content"><a href="/19843-klinika.html">Клиника (11 сезон)</a></div></body></html>'
       : '<html><body><h1>Клиника (2001)</h1><div class="sd-line">Оригинальное название: Scrubs</div></body></html>' };
   };
@@ -255,7 +255,7 @@ test('MyShows adapter reads the original series title and falls back to the year
     },
   });
   vm.runInContext(fs.readFileSync('src/content/sites.js', 'utf8'), siteContext);
-  siteContext.CinemaSites.findSite('myshows.me').init({});
+  siteContext.CinemaSites.findSite('myshows.me').showFilmButtons({});
   const page = adapter.readFilmPage();
   assert.equal(page.title, 'Маяк среди облаков');
   assert.equal(page.year, '2026');
@@ -312,7 +312,7 @@ test('a missing primary result falls back to a mirror and resolves relative link
   context.DOMParser = DOMParser;
   context.sendKinogoRequest = async (message) => {
     requests.push(message);
-    if (message.type === 'check-kinogo-page') return { html: '<html><body><h1>Остановись и гори (2014)</h1></body></html>' };
+    if (message.type === 'fetch-kinogo-film') return { html: '<html><body><h1>Остановись и гори (2014)</h1></body></html>' };
     return { html: message.origin === 'https://kinogo.online'
       ? `<html><body><div id="dle-content">
         <a href="/filmy/12-ostanovis-i-gori.html">Остановись и гори (2014)</a>
@@ -324,7 +324,7 @@ test('a missing primary result falls back to a mirror and resolves relative link
   await checkKinogo(log, { title: 'Остановись и гори', year: '2014', kind: 'series' }, button);
   assert.equal(button.dataset.status, 'found');
   assert.equal(button.href, 'https://kinogo.online/serialy/35599-ostanovis-i-gori.html');
-  assert.deepEqual(requests.filter(r => r.type === 'check-kinogo-title').map(r => r.origin),
+  assert.deepEqual(requests.filter(r => r.type === 'fetch-kinogo-search').map(r => r.origin),
     ['https://kinogo.media', 'https://kinogo.online']);
 });
 
@@ -334,7 +334,7 @@ test('a related primary series stays selected until the mirror finds an exact ma
   const fallbackHref = 'https://kinogo.online/2-scrubs.html';
   for (const fallbackYear of ['2010', '2026']) {
     context.sendKinogoRequest = async (message) => {
-      if (message.type === 'check-kinogo-title') {
+      if (message.type === 'fetch-kinogo-search') {
         const href = message.origin === 'https://kinogo.media' ? primaryHref : fallbackHref;
         return { html: `<html><body><div id="dle-content"><a href="${href}">Клиника</a></div></body></html>` };
       }
@@ -365,7 +365,7 @@ test('the mirror is searched by original title when its Russian title differs fr
     const searches = [];
     const checkedPages = [];
     context.sendKinogoRequest = async (message) => {
-      if (message.type === 'check-kinogo-page') {
+      if (message.type === 'fetch-kinogo-film') {
         checkedPages.push(message.href);
         return { html: filmPage(originalTitle, year) };
       }
@@ -391,4 +391,120 @@ test('the mirror is searched by original title when its Russian title differs fr
     ]);
     assert.deepEqual(checkedPages, ['https://kinogo.online/serialy/118028-nili.html']);
   }
+});
+
+test('Kinogo distinguishes an animated series from an animated film with the same title and year', async () => {
+  const searchPages = {
+    'https://kinogo.media': `
+      <a href="/1-vojny-klonov.html">Войны клонов</a>
+      <a href="/2-vojny-klonov.html">Войны клонов</a>`,
+    'https://kinogo.online': `
+      <a href="/multserialy/3-vojny-klonov.html">Войны клонов (1-7 сезон)</a>
+      <a href="/multfilmy/4-vojny-klonov.html">Войны клонов (2008)</a>`,
+  };
+  const filmPages = {
+    '/1-vojny-klonov.html': '<title>Войны клонов (2008) смотреть онлайн мультсериал</title>',
+    '/2-vojny-klonov.html': '<title>Войны клонов (2008) смотреть онлайн мультфильм</title>',
+    '/multserialy/3-vojny-klonov.html': '<title>Войны клонов (1-7 сезон) смотреть онлайн бесплатно</title>',
+  };
+  context.DOMParser = DOMParser;
+  context.sendKinogoRequest = async (message) => ({
+    html: message.type === 'fetch-kinogo-search'
+      ? `<html><body><div id="dle-content">${searchPages[message.origin]}</div></body></html>`
+      : `<html><head>${filmPages[new URL(message.href).pathname]}</head><body>Год выпуска: 2008</body></html>`,
+  });
+  const cases = [
+    ['https://kinogo.media', 'series', '/1-vojny-klonov.html'],
+    ['https://kinogo.media', 'film', '/2-vojny-klonov.html'],
+    ['https://kinogo.online', 'series', '/multserialy/3-vojny-klonov.html'],
+    ['https://kinogo.online', 'film', '/multfilmy/4-vojny-klonov.html'],
+  ];
+  for (const [origin, kind, path] of cases) {
+    const button = { dataset: {} };
+    await updateKinogoButtonFromSource(log, { title: 'Войны клонов', year: '2008', kind }, button, { origin });
+    assert.equal(button.href, origin + path);
+  }
+});
+
+test('a number at the end of a title is not mistaken for the release year', async () => {
+  context.DOMParser = DOMParser;
+  context.sendKinogoRequest = async (message) => ({
+    html: message.type === 'fetch-kinogo-search'
+      ? '<html><body><div id="dle-content"><a href="/14855-1917.html">1917</a></div></body></html>'
+      : '<html><head><title>1917 (2019) смотреть онлайн фильм</title></head><body></body></html>',
+  });
+  const button = { dataset: {} };
+  await updateKinogoButtonFromSource(log, { title: '1917', year: '2019', kind: 'film' }, button);
+  assert.equal(button.href, 'https://kinogo.media/14855-1917.html');
+  const filmFrom1917 = { dataset: {} };
+  await updateKinogoButtonFromSource(log, { title: '1917', year: '1917', kind: 'film' }, filmFrom1917);
+  assert.equal(filmFrom1917.dataset.status, 'not-found');
+});
+
+test('ambiguous matches on one search page are not resolved by a single match on the next page', async () => {
+  const requestedPages = [];
+  const searchPages = {
+    1: `<a href="/1-polet.html">Полёт (2011)</a><a href="/2-polet.html">Полёт (2011)</a>
+      <a href="#" onclick="list_submit(2)">2</a>`,
+    2: '<a href="/3-polet.html">Полёт (2011)</a>',
+  };
+  context.DOMParser = DOMParser;
+  context.sendKinogoRequest = async ({ page }) => {
+    requestedPages.push(page);
+    return { html: `<html><body><div id="dle-content">${searchPages[page]}</div></body></html>` };
+  };
+  const button = { dataset: {} };
+  await updateKinogoButtonFromSource(log, { title: 'Полёт', year: '2011' }, button);
+  assert.equal(button.dataset.status, 'not-found');
+  assert.equal(button.href, undefined);
+  assert.deepEqual(requestedPages, [1]);
+});
+
+test('toggling the extension removes and restores buttons without reloading the page', async () => {
+  const document = new DOMParser().parseFromString(
+    `<html><head><title>Маяк / Beacon (2026)</title></head>
+      <body><h1 class="title__main-text">Маяк</h1><div class="RatingInfo"></div></body></html>`,
+    'text/html',
+  );
+  let enabled = true;
+  let notifyStorageChange;
+  let activeObservers = 0;
+  const pageContext = vm.createContext({
+    document, URL, DOMParser, console,
+    location: { hostname: 'myshows.me', pathname: '/view/425/' },
+    MutationObserver: class {
+      observe() { activeObservers++; }
+      disconnect() { activeObservers--; }
+    },
+    browser: {
+      storage: {
+        sync: { async get() { return { enabled }; } },
+        local: { async get() { return {}; }, async set() {} },
+        onChanged: { addListener(callback) { notifyStorageChange = callback; } },
+      },
+      runtime: { async sendMessage() { return { html: '<html><body><div id="dle-content"></div></body></html>' }; } },
+    },
+  });
+  const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
+  for (const script of manifest.content_scripts[0].js) {
+    await vm.runInContext(fs.readFileSync(script, 'utf8'), pageContext);
+  }
+  const countPageElements = () => ({
+    rows: document.querySelectorAll('.cinema-myshows-buttons').length,
+    buttons: document.querySelectorAll('.cinema-btn').length,
+    activeObservers,
+  });
+  const setEnabled = async (value) => {
+    enabled = value;
+    notifyStorageChange({ enabled: { newValue: value } }, 'sync');
+    await new Promise(setImmediate);
+  };
+
+  await new Promise(setImmediate);
+  assert.deepEqual(countPageElements(), { rows: 1, buttons: 2, activeObservers: 1 });
+  await setEnabled(false);
+  assert.deepEqual(countPageElements(), { rows: 0, buttons: 0, activeObservers: 0 });
+  assert.equal(document.documentElement.classList.contains('cinema-helper'), false);
+  await setEnabled(true);
+  assert.deepEqual(countPageElements(), { rows: 1, buttons: 2, activeObservers: 1 });
 });

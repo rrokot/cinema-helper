@@ -1,7 +1,6 @@
 (() => {
   const { cacheStorage, requestKinogo } = globalThis.CinemaPlatform;
-  const { PRIMARY_ORIGIN, FALLBACK_ORIGIN, FILM_PATH, MAX_SEARCH_PAGE, allowedUrl } = globalThis.CinemaKinogo;
-  const YEAR_IN_FILM_URL = /-(\d{4})(?:\.html|\/|$)/;
+  const { PRIMARY_ORIGIN, FALLBACK_ORIGIN, FILM_PATH, MAX_SEARCH_PAGE, parseAllowedUrl } = globalThis.CinemaKinogo;
   const MAX_CANDIDATES_FOR_DETAIL_CHECK = 5;
   const ORIGIN_SEARCHABLE_BY_ORIGINAL_TITLE = FALLBACK_ORIGIN;
 
@@ -48,16 +47,23 @@
       ?.textContent.replace(originalTitleLabel, "").trim();
   }
 
+  function readKinogoUrlYear(url, title) {
+    const numberAtUrlEnd = url.pathname.match(/-(\d{4})\.html$/)?.[1];
+    const isPartOfTitle = normalizeTitle(title).split(" ").at(-1) === numberAtUrlEnd;
+    return isPartOfTitle ? undefined : numberAtUrlEnd;
+  }
+
   function readKinogoUrlKind(url) {
     if (url.origin !== FALLBACK_ORIGIN) return;
-    if (/^\/(?:[^/]+-)?serialy\//.test(url.pathname)) return "series";
-    if (url.pathname.startsWith("/filmy/")) return "film";
+    const [, section] = url.pathname.split("/");
+    if (section.endsWith("serialy")) return "series";
+    if (section.endsWith("filmy")) return "film";
   }
 
   function readKinogoFilmKind(filmDocument) {
     const pageTitle = filmDocument.querySelector("title")?.textContent ?? "";
-    if (/смотреть онлайн\s+сериал\s*$/iu.test(pageTitle)) return "series";
-    if (/смотреть онлайн\s+фильм\s*$/iu.test(pageTitle)) return "film";
+    if (/смотреть онлайн\s+(?:мульт)?сериал\s*$/iu.test(pageTitle)) return "series";
+    if (/смотреть онлайн\s+(?:мульт)?фильм\s*$/iu.test(pageTitle)) return "film";
   }
 
   function rutrackerSearchUrl(title, year) {
@@ -83,10 +89,10 @@
         if (url.searchParams.get("do") === "search" && url.searchParams.get("story") === searchTitle) {
           pageNumber = url.searchParams.get("search_start");
         } else {
-          const segments = decodeURIComponent(url.pathname).replace(/\/$/, "").split("/");
-          if (segments.length !== 5 || segments[1] !== "search" ||
-              segments[2] !== searchTitle || segments[3] !== "page") return null;
-          pageNumber = segments[4];
+          const pathWithoutTrailingSlash = decodeURIComponent(url.pathname).replace(/\/$/, "");
+          const searchPagePrefix = `/search/${searchTitle}/page/`;
+          if (!pathWithoutTrailingSlash.startsWith(searchPagePrefix)) return null;
+          pageNumber = pathWithoutTrailingSlash.slice(searchPagePrefix.length);
         }
       }
       const page = Number(pageNumber);
@@ -117,7 +123,7 @@
   }
 
   const CACHE_PREFIX = "kinogoLink:";
-  const CACHE_VERSION = 3;
+  const CACHE_VERSION = 4;
   const CACHE_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 
   function isKinogoCacheEntryExpired(entry, now) {
@@ -129,7 +135,7 @@
     const { [cacheKey]: entry } = await cacheStorage.get(cacheKey);
     if (!entry || entry.version !== CACHE_VERSION || entry.title !== title ||
         entry.year !== year || isKinogoCacheEntryExpired(entry, Date.now())) return null;
-    return allowedUrl(entry.href, PRIMARY_ORIGIN)?.href ?? null;
+    return parseAllowedUrl(entry.href, PRIMARY_ORIGIN)?.href ?? null;
   }
 
   async function cacheFoundKinogoLink(kinopoiskId, href, title, year) {
@@ -144,27 +150,28 @@
     });
   }
 
-  async function findExactKinogoFilmUrls(
-    resultContainer, { title, year, kind, originalTitle }, origin, relatedSeries, byOriginalTitle,
+  async function matchSearchResultsWithFilm(
+    resultContainer, { title, year, kind, originalTitle }, { origin, byOriginalTitle },
   ) {
     const exactUrls = [];
-    const checkedCandidateUrls = new Set();
+    const relatedSeries = [];
+    const seenCandidateUrls = new Set();
     const canSuggestRelatedSeries = kind === "series" && originalTitle;
     const expectedYear = String(year);
 
     for (const link of resultContainer?.querySelectorAll("a") ?? []) {
       const linkText = link.textContent.trim();
       if (!linkText) continue;
-      const url = allowedUrl(link.getAttribute("href"), origin);
-      if (!url || !FILM_PATH.test(url.pathname) || checkedCandidateUrls.has(url.href)) continue;
+      const url = parseAllowedUrl(link.getAttribute("href"), origin);
+      if (!url || !FILM_PATH.test(url.pathname) || seenCandidateUrls.has(url.href)) continue;
 
       const linkTitle = parseKinogoLinkTitle(linkText);
       if (!byOriginalTitle && !isSameTitle(linkTitle.title, title)) continue;
       const kindInUrl = readKinogoUrlKind(url);
       if (kind && kindInUrl && kind !== kindInUrl) continue;
-      checkedCandidateUrls.add(url.href);
+      seenCandidateUrls.add(url.href);
 
-      const yearInUrl = url.href.match(YEAR_IN_FILM_URL)?.[1];
+      const yearInUrl = readKinogoUrlYear(url, linkTitle.title);
       const resultYear = linkTitle.year ?? yearInUrl;
       const hasMatchingYear = !year || resultYear === expectedYear;
       if (!byOriginalTitle && hasMatchingYear && (!kind || kindInUrl)) {
@@ -174,9 +181,9 @@
 
       const hasYearInSearchResult = splitTitleYear(linkText).year || yearInUrl;
       if ((!hasMatchingYear && !canSuggestRelatedSeries && hasYearInSearchResult) ||
-          checkedCandidateUrls.size > MAX_CANDIDATES_FOR_DETAIL_CHECK) continue;
+          seenCandidateUrls.size > MAX_CANDIDATES_FOR_DETAIL_CHECK) continue;
 
-      const response = await requestKinogo({ type: "check-kinogo-page", href: url.href });
+      const response = await requestKinogo({ type: "fetch-kinogo-film", href: url.href });
       if (!response || response.error) throw new Error(response?.error ?? "Не удалось проверить год фильма");
       const filmDocument = new DOMParser().parseFromString(response.html, "text/html");
       const kindOnPage = readKinogoFilmKind(filmDocument);
@@ -190,35 +197,40 @@
       if (!year || (releaseYear ?? resultYear) === expectedYear) {
         exactUrls.push(url.href);
       } else if (canSuggestRelatedSeries && releaseYear && hasMatchingOriginalTitle) {
-        relatedSeries.set(url.href, { href: url.href, releaseYear });
+        relatedSeries.push({ href: url.href, releaseYear });
       }
     }
-    return exactUrls;
+    return { exactUrls, relatedSeries };
   }
 
-  async function searchKinogoSource(film, origin, byOriginalTitle) {
+  async function searchKinogoSource(film, { origin, byOriginalTitle }) {
     const searchTitle = byOriginalTitle ? film.originalTitle : film.title;
     const everyResultNeedsDetailCheck = byOriginalTitle;
     const pendingPages = [1];
     const visitedPages = new Set();
-    const relatedSeries = new Map();
+    const relatedSeriesByHref = new Map();
 
     while (pendingPages.length) {
       const page = pendingPages.shift();
       visitedPages.add(page);
-      const response = await requestKinogo({ type: "check-kinogo-title", title: searchTitle, page, origin });
+      const response = await requestKinogo({ type: "fetch-kinogo-search", title: searchTitle, page, origin });
       if (!response || response.error) {
         throw new Error(response?.error ?? "Пустой ответ от фонового процесса");
       }
 
       const searchDocument = new DOMParser().parseFromString(response.html, "text/html");
       const resultContainer = searchDocument.querySelector("#dle-content, .search-results, .search-result");
-      const exactUrls = await findExactKinogoFilmUrls(resultContainer, film, origin, relatedSeries, byOriginalTitle);
+      const { exactUrls, relatedSeries } = await matchSearchResultsWithFilm(
+        resultContainer, film, { origin, byOriginalTitle },
+      );
+      for (const series of relatedSeries) relatedSeriesByHref.set(series.href, series);
       if (exactUrls.length === 1) return { status: "found", href: exactUrls[0] };
+      const hasAmbiguousMatches = exactUrls.length > 1;
+      if (hasAmbiguousMatches) return { status: "not-found" };
 
       if (resultContainer && !everyResultNeedsDetailCheck) {
         for (const link of searchDocument.querySelectorAll("a[href]")) {
-          const nextPage = searchPageNumber(link.getAttribute("href"), film.title, link.getAttribute("onclick"), origin);
+          const nextPage = searchPageNumber(link.getAttribute("href"), searchTitle, link.getAttribute("onclick"), origin);
           if (nextPage && !visitedPages.has(nextPage) && !pendingPages.includes(nextPage)) {
             pendingPages.push(nextPage);
           }
@@ -229,8 +241,9 @@
         }
       }
 
-      if (relatedSeries.size === 1 && exactUrls.length === 0) {
-        return { status: "related", ...relatedSeries.values().next().value };
+      if (relatedSeriesByHref.size === 1) {
+        const [onlyRelatedSeries] = relatedSeriesByHref.values();
+        return { status: "related", ...onlyRelatedSeries };
       }
       const hasNoResultsMessage = /ничего не найдено|нет результатов|no results/i.test(
         searchDocument.body?.textContent ?? "",
@@ -260,7 +273,7 @@
     renderKinogoButton(button, { status: "loading" }, film);
     let result;
     try {
-      result = await searchKinogoSource(film, origin, byOriginalTitle);
+      result = await searchKinogoSource(film, { origin, byOriginalTitle });
       if (result.status === "unavailable") log("Не удалось распознать результаты поиска Kinogo");
     } catch (error) {
       result = { status: "unavailable" };
@@ -319,13 +332,15 @@
   function mount({ site, log }, { readFilmPage, placeFilmButtons }) {
     let mountedPage = null;
 
+    function removeFilmButtons() {
+      mountedPage?.buttons.forEach((button) => button.remove());
+      mountedPage = null;
+    }
+
     function updateFilmButtons() {
       const film = readFilmPage();
 
-      if (mountedPage && mountedPage.pageKey !== film?.pageKey) {
-        mountedPage.buttons.forEach((button) => button.remove());
-        mountedPage = null;
-      }
+      if (mountedPage?.pageKey !== film?.pageKey) removeFilmButtons();
       if (!film?.title) return;
       if (mountedPage) {
         placeFilmButtons(mountedPage.buttons);
@@ -346,10 +361,13 @@
     }
 
     updateFilmButtons();
-    new MutationObserver(updateFilmButtons).observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-    });
+    const pageObserver = new MutationObserver(updateFilmButtons);
+    pageObserver.observe(document.documentElement, { childList: true, subtree: true });
+
+    return function unmount() {
+      pageObserver.disconnect();
+      removeFilmButtons();
+    };
   }
 
   globalThis.CinemaFilmButtons = { mount, placeInOrder, splitTitleYear };

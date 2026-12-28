@@ -6,26 +6,18 @@
   const ROOT_CLASS = "cinema-helper";
   const log = (...args) => console.debug(`[cinema-helper:${site.id}]`, ...args);
 
-  let hiddenElementsStyle = null;
+  let hideFilmButtons = null;
 
-  function applyCleanUi(enabled) {
-    if (!enabled || !site.hide?.length) {
-      hiddenElementsStyle?.remove();
-      hiddenElementsStyle = null;
-      return;
+  function applySettings({ enabled }) {
+    document.documentElement.classList.toggle(ROOT_CLASS, enabled);
+    if (enabled) {
+      hideFilmButtons ??= site.showFilmButtons({ site, log });
+    } else {
+      hideFilmButtons?.();
+      hideFilmButtons = null;
     }
-    hiddenElementsStyle ??= document.head.appendChild(document.createElement("style"));
-    hiddenElementsStyle.textContent = `${site.hide.join(",\n")} { display: none !important; }`;
   }
 
-  function applySettings(settings) {
-    document.documentElement.classList.toggle(ROOT_CLASS, settings.enabled);
-    applyCleanUi(settings.enabled && settings.features.cleanUi);
-  }
-
-  const settings = await load();
-  applySettings(settings);
-  if (settings.enabled) site.init?.({ site, settings, log });
-
+  applySettings(await load());
   onChange(applySettings);
 })();

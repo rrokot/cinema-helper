@@ -1,17 +1,22 @@
 {
   "manifest_version": 3,
   "name": "Cinema Helper",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Улучшает работу с каталогами фильмов и сайтами для просмотра и скачивания.",
   "permissions": ["storage"],
   "host_permissions": ["https://kinogo.media/*", "https://kinogo.online/*"],
   "background": {
     "service_worker": "src/background/service-worker.js",
-    "scripts": ["src/background/dev-reload.js", "src/shared/kinogo.js", "src/background/service-worker.js"]
+    "scripts": [
+      "src/background/install-type.js",
+      "src/background/dev-reload.js",
+      "src/shared/kinogo.js",
+      "src/background/service-worker.js"
+    ]
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
+      "matches": ["https://*.kinopoisk.ru/*", "https://*.myshows.me/*"],
       "js": [
         "src/shared/webextension.js",
         "src/shared/settings.js",

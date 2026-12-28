@@ -1,20 +1,10 @@
 (() => {
   const { settingsStorage } = globalThis.CinemaPlatform;
 
-  const DEFAULTS = {
-    enabled: true,
-    features: {
-      cleanUi: true,
-    },
-  };
+  const DEFAULTS = { enabled: true };
 
-  async function load() {
-    const stored = await settingsStorage.get(DEFAULTS);
-    return {
-      ...DEFAULTS,
-      ...stored,
-      features: { ...DEFAULTS.features, ...stored.features },
-    };
+  function load() {
+    return settingsStorage.get(DEFAULTS);
   }
 
   function save(patch) {
@@ -25,5 +15,5 @@
     settingsStorage.subscribe(Object.keys(DEFAULTS), () => load().then(callback));
   }
 
-  globalThis.CinemaSettings = { DEFAULTS, load, save, onChange };
+  globalThis.CinemaSettings = { load, save, onChange };
 })();

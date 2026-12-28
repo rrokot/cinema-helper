@@ -1,5 +1,6 @@
 (() => {
   const api = globalThis.browser ?? globalThis.chrome;
+  const { isDevelopmentInstall } = globalThis.CinemaInstallType;
   const FILE_POLL_INTERVAL_MS = 1500;
   const FILES_NOT_LISTED_IN_MANIFEST = ["src/popup/popup.js", "src/popup/popup.css"];
 
@@ -33,11 +34,7 @@
   }
 
   async function reloadOnFileChanges() {
-    const isFirefox = typeof api.runtime.getBrowserInfo === "function";
-    if (!isFirefox) {
-      const { installType } = await api.management.getSelf();
-      if (installType !== "development") return;
-    }
+    if (!(await isDevelopmentInstall())) return;
 
     const files = listWatchedExtensionFiles();
     const initialContents = await readFileContents(files);

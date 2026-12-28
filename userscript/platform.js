@@ -1,22 +1,18 @@
 (() => {
-  const { requestUrl, MAX_RESPONSE_LENGTH, REQUEST_TIMEOUT_MS } = globalThis.CinemaKinogo;
+  const { buildRequestUrl, MAX_RESPONSE_LENGTH, REQUEST_TIMEOUT_MS } = globalThis.CinemaKinogo;
 
   async function requestKinogo(message) {
-    const url = requestUrl(message);
+    const url = buildRequestUrl(message);
     if (!url) throw new Error("Недопустимый адрес Kinogo");
 
-    const request = GM.xmlHttpRequest({ method: "GET", url: url.href, anonymous: true });
-    const timeout = setTimeout(() => request.abort(), REQUEST_TIMEOUT_MS);
-    try {
-      const response = await request;
-      if (new URL(response.finalUrl).origin !== url.origin) throw new Error("Неожиданный адрес ответа Kinogo");
-      if (response.status < 200 || response.status >= 300) throw new Error(`HTTP ${response.status}`);
-      const html = response.responseText;
-      if (html.length > MAX_RESPONSE_LENGTH) throw new Error("Слишком большой ответ от Kinogo");
-      return { html };
-    } finally {
-      clearTimeout(timeout);
-    }
+    const response = await GM.xmlHttpRequest({
+      method: "GET", url: url.href, anonymous: true, timeout: REQUEST_TIMEOUT_MS,
+    });
+    if (new URL(response.finalUrl).origin !== url.origin) throw new Error("Неожиданный адрес ответа Kinogo");
+    if (response.status < 200 || response.status >= 300) throw new Error(`HTTP ${response.status}`);
+    const html = response.responseText;
+    if (html.length > MAX_RESPONSE_LENGTH) throw new Error("Слишком большой ответ от Kinogo");
+    return { html };
   }
 
   globalThis.CinemaPlatform = {
@@ -43,11 +39,5 @@
     const { enabled } = await load();
     await save({ enabled: !enabled });
     location.reload();
-  });
-
-  GM_registerMenuCommand("Переключить скрытие рекламы", async () => {
-    const { load, save } = globalThis.CinemaSettings;
-    const { features } = await load();
-    await save({ features: { ...features, cleanUi: !features.cleanUi } });
   });
 })();

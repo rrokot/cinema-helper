@@ -4,10 +4,9 @@
   const SITES = [
     {
       id: "kinopoisk",
-      type: "catalog",
       hosts: ["kinopoisk.ru"],
-      init(context) {
-        mount(context, {
+      showFilmButtons(context) {
+        return mount(context, {
           readFilmPage() {
             const [, kind, kinopoiskId] = location.pathname.match(/^\/(film|series)\/(\d+)/) ?? [];
             if (!kinopoiskId) return null;
@@ -29,13 +28,12 @@
     },
     {
       id: "myshows",
-      type: "catalog",
       hosts: ["myshows.me"],
-      init(context) {
+      showFilmButtons(context) {
         const filmButtonRow = document.createElement("div");
         filmButtonRow.className = "cinema-myshows-buttons";
 
-        mount(context, {
+        const unmount = mount(context, {
           readFilmPage() {
             const [, pageType, myShowsId] = location.pathname.match(/^\/(view|movie)\/(\d+)/) ?? [];
             if (!myShowsId) return null;
@@ -67,6 +65,11 @@
             placeInOrder(buttons, { appendTo: filmButtonRow });
           },
         });
+
+        return () => {
+          unmount();
+          filmButtonRow.remove();
+        };
       },
     },
   ];
