@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Cinema Helper",
   "version": "0.2.4",
-  "description": "Улучшает работу с каталогами фильмов и сайтами для просмотра и скачивания.",
+  "description": "Добавляет кнопки Kinogo и Rutracker на страницы фильмов и сериалов на сайтах Кинопоиск и MyShows.",
   "permissions": ["storage"],
   "host_permissions": ["https://kinogo.media/*", "https://kinogo.online/*"],
   "background": {
