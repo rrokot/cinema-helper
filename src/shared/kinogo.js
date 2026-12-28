@@ -20,8 +20,6 @@
   }
 
   function buildRequestUrl({ type, title, page, href, origin }) {
-    origin ??= PRIMARY_ORIGIN;
-    if (!ORIGINS.includes(origin)) return null;
     if (type === "fetch-kinogo-film") {
       const filmUrl = parseAllowedUrl(href);
       if (!filmUrl || !FILM_PATH.test(filmUrl.pathname)) return null;
@@ -31,11 +29,11 @@
     }
     if (type !== "fetch-kinogo-search") return null;
 
-    page ??= 1;
+    if (!ORIGINS.includes(origin)) return null;
     if (typeof title !== "string" || !title.trim() || title.length > MAX_SEARCH_TITLE_LENGTH) return null;
     if (!Number.isInteger(page) || page < 1 || page > MAX_SEARCH_PAGE) return null;
     const url = new URL(origin);
-    url.pathname = `/search/${encodeURIComponent(title.trim())}` + (page > 1 ? `/page/${page}` : "");
+    url.pathname = `/search/${encodeURIComponent(title)}` + (page > 1 ? `/page/${page}` : "");
     return url;
   }
 

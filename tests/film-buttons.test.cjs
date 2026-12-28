@@ -44,7 +44,7 @@ test('Kinogo results match the normalized title and the requested release year',
         : '<html><body><h1>Резня</h1></body></html>' };
     };
     const button = { dataset: {} };
-    await updateKinogoButtonFromSource(log, { title, year }, button);
+    await updateKinogoButtonFromSource(log, { title, year, kind: 'film' }, button);
     assert.equal(button.dataset.status, status, linkText);
   }
 });
@@ -68,13 +68,14 @@ test('a result with no year in its link is verified using the film page', async 
         body: { textContent: '', innerText: '' },
       };
       return {
-        querySelector: selector => ({ textContent: selector === 'h1' ? 'Резня' : 'Резня смотреть онлайн' }),
+        title: 'Резня смотреть онлайн',
+        querySelector: () => ({ textContent: 'Резня' }),
         body: { textContent: `Год выпуска: ${detailYear}` },
       };
     }
   };
   const button = { dataset: {} };
-  const page = { title: 'Резня', year: '2011' };
+  const page = { title: 'Резня', year: '2011', kind: 'film' };
   await updateKinogoButtonFromSource(log, page, button);
   assert.equal(button.dataset.status, 'found');
   assert.equal(button.href, 'https://kinogo.media/2-reznja.html');
@@ -113,39 +114,33 @@ test('Kinogo distinguishes the film and series named Полярный from 2019'
   }
 });
 
-test('search URLs trim and encode titles and pagination stays within the same search', () => {
-  assert.equal(context.helpers.kinogoSearchUrl(' Тихий рейс '),
+test('search URLs encode titles and pagination stays within the same search', () => {
+  assert.equal(context.helpers.kinogoSearchUrl('Тихий рейс'),
     'https://kinogo.media/search/%D0%A2%D0%B8%D1%85%D0%B8%D0%B9%20%D1%80%D0%B5%D0%B9%D1%81');
-  assert.equal(context.helpers.searchPageNumber('/search/Резня/page/2', 'Резня'), 2);
-  assert.equal(context.helpers.searchPageNumber('https://evil.example/search/Резня/page/2', 'Резня'), null);
-  assert.equal(context.helpers.searchPageNumber('/search/Другой/page/2', 'Резня'), null);
-  assert.equal(context.helpers.searchPageNumber('/search/Резня/page/999', 'Резня'), null);
+  const pageNumberInLink = (href) => context.helpers.searchPageNumber(href, 'Резня', null, 'https://kinogo.media');
+  assert.equal(pageNumberInLink('/search/Резня/page/2'), 2);
+  assert.equal(pageNumberInLink('https://evil.example/search/Резня/page/2'), null);
+  assert.equal(pageNumberInLink('/search/Другой/page/2'), null);
+  assert.equal(pageNumberInLink('/search/Резня/page/999'), null);
 });
 
 test('search follows pagination and selects the exact title and year on page two', async () => {
-  const requests = [];
-  context.sendKinogoRequest = async (message) => {
-    requests.push(message);
-    return { html: String(message.page) };
+  const requestedPages = [];
+  const searchPages = {
+    1: '<a href="/1-other.html">Резня в Чоппинг Молле (1986)</a><a href="/search/Резня/page/2">2</a>',
+    2: '<a href="/27383-reznja.html">Резня (2011)</a>',
   };
-  const link = (text, href) => ({ textContent: text, getAttribute: () => href });
-  context.DOMParser = class {
-    parseFromString(page) {
-      const results = page === '1'
-        ? [link('Резня в Чоппинг Молле (1986)', '/1-other.html')]
-        : [link('Резня (2011)', '/27383-reznja.html')];
-      return {
-        querySelector: () => ({ querySelectorAll: () => results }),
-        querySelectorAll: () => [link('2', '/search/Резня/page/2')],
-        body: { textContent: '' },
-      };
-    }
+  context.DOMParser = DOMParser;
+  context.sendKinogoRequest = async ({ type, page }) => {
+    if (type === 'fetch-kinogo-film') return { html: '<html><body><h1>Резня (2011)</h1></body></html>' };
+    requestedPages.push(page);
+    return { html: `<html><body><div id="dle-content">${searchPages[page]}</div></body></html>` };
   };
   const button = { dataset: {} };
-  await updateKinogoButtonFromSource(log, { title: 'Резня', year: '2011' }, button);
+  await updateKinogoButtonFromSource(log, { title: 'Резня', year: '2011', kind: 'film' }, button);
   assert.equal(button.dataset.status, 'found');
   assert.equal(button.href, 'https://kinogo.media/27383-reznja.html');
-  assert.deepEqual(requests.map(request => request.page), [1, 2]);
+  assert.deepEqual(requestedPages, [1, 2]);
 });
 
 test('old cached matches are rechecked; new matches retain title and year', async () => {
@@ -174,12 +169,14 @@ test('search reads and deduplicates pagination links without executing onclick h
     return { html: message.page === 1 ? html : '<html><body><div id="dle-content"></div></body></html>' };
   };
   const button = { dataset: {} };
-  await updateKinogoButtonFromSource(log, { title: 'Резня', year: '2011' }, button);
+  await updateKinogoButtonFromSource(log, { title: 'Резня', year: '2011', kind: 'film' }, button);
   assert.deepEqual(requests, [1, 2, 3, 4]);
   assert.equal(button.dataset.status, 'not-found');
-  assert.equal(context.helpers.searchPageNumber('#', 'Резня', 'javascript:list_submit(2); return(false)'), 2);
-  assert.equal(context.helpers.searchPageNumber('#', 'Резня', 'alert(2)'), null);
-  assert.equal(context.helpers.searchPageNumber('#', 'Резня', 'list_submit(2); alert(1)'), null);
+  const pageNumberInHandler = (onclick) =>
+    context.helpers.searchPageNumber('#', 'Резня', onclick, 'https://kinogo.media');
+  assert.equal(pageNumberInHandler('javascript:list_submit(2); return(false)'), 2);
+  assert.equal(pageNumberInHandler('alert(2)'), null);
+  assert.equal(pageNumberInHandler('list_submit(2); alert(1)'), null);
 });
 
 test('search verifies the release year of films with identical titles on page two', async () => {
@@ -210,7 +207,7 @@ test('search verifies the release year of films with identical titles on page tw
     return { html: `<html><body><h1>Тихий рейс (${year})</h1></body></html>` };
   };
   const button = { dataset: {} };
-  await updateKinogoButtonFromSource(log, { title: 'Тихий рейс', year: '2011' }, button);
+  await updateKinogoButtonFromSource(log, { title: 'Тихий рейс', year: '2011', kind: 'film' }, button);
   assert.equal(button.dataset.status, 'found');
   assert.equal(button.href, 'https://kinogo.media/412-tihij-rejs.html');
   assert.deepEqual(requests.filter(r => r.type === 'fetch-kinogo-search').map(r => r.page), [1, 2]);
@@ -449,12 +446,13 @@ test('ambiguous matches on one search page are not resolved by a single match on
     2: '<a href="/3-polet.html">Полёт (2011)</a>',
   };
   context.DOMParser = DOMParser;
-  context.sendKinogoRequest = async ({ page }) => {
+  context.sendKinogoRequest = async ({ type, page }) => {
+    if (type === 'fetch-kinogo-film') return { html: '<html><body><h1>Полёт (2011)</h1></body></html>' };
     requestedPages.push(page);
     return { html: `<html><body><div id="dle-content">${searchPages[page]}</div></body></html>` };
   };
   const button = { dataset: {} };
-  await updateKinogoButtonFromSource(log, { title: 'Полёт', year: '2011' }, button);
+  await updateKinogoButtonFromSource(log, { title: 'Полёт', year: '2011', kind: 'film' }, button);
   assert.equal(button.dataset.status, 'not-found');
   assert.equal(button.href, undefined);
   assert.deepEqual(requestedPages, [1]);

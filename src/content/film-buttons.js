@@ -34,10 +34,9 @@
 
   function readKinogoFilmYear(filmDocument) {
     const heading = filmDocument.querySelector("h1")?.textContent ?? "";
-    const pageTitle = filmDocument.querySelector("title")?.textContent ?? "";
     return heading.match(/\((\d{4})\)/)?.[1] ??
-      pageTitle.match(/\((\d{4})\)/)?.[1] ??
-      filmDocument.body?.textContent.match(/Год(?:\s+(?:выпуска|выхода|производства))?\s*:\s*(\d{4})/iu)?.[1];
+      filmDocument.title.match(/\((\d{4})\)/)?.[1] ??
+      filmDocument.body.textContent.match(/Год(?:\s+(?:выпуска|выхода|производства))?\s*:\s*(\d{4})/iu)?.[1];
   }
 
   function readKinogoOriginalTitle(filmDocument) {
@@ -61,9 +60,8 @@
   }
 
   function readKinogoFilmKind(filmDocument) {
-    const pageTitle = filmDocument.querySelector("title")?.textContent ?? "";
-    if (/смотреть онлайн\s+(?:мульт)?сериал\s*$/iu.test(pageTitle)) return "series";
-    if (/смотреть онлайн\s+(?:мульт)?фильм\s*$/iu.test(pageTitle)) return "film";
+    if (/смотреть онлайн\s+(?:мульт)?сериал\s*$/iu.test(filmDocument.title)) return "series";
+    if (/смотреть онлайн\s+(?:мульт)?фильм\s*$/iu.test(filmDocument.title)) return "film";
   }
 
   function rutrackerSearchUrl(title, year) {
@@ -73,10 +71,10 @@
   }
 
   function kinogoSearchUrl(title) {
-    return `${PRIMARY_ORIGIN}/search/${encodeURIComponent(title.trim())}`;
+    return `${PRIMARY_ORIGIN}/search/${encodeURIComponent(title)}`;
   }
 
-  function searchPageNumber(href, title, onclick, origin = PRIMARY_ORIGIN) {
+  function searchPageNumber(href, searchTitle, onclick, origin) {
     try {
       let pageNumber;
       if (href === "#") {
@@ -85,7 +83,6 @@
       } else {
         const url = new URL(href, origin);
         if (url.origin !== origin) return null;
-        const searchTitle = title.trim();
         if (url.searchParams.get("do") === "search" && url.searchParams.get("story") === searchTitle) {
           pageNumber = url.searchParams.get("search_start");
         } else {
@@ -157,7 +154,6 @@
     const relatedSeries = [];
     const seenCandidateUrls = new Set();
     const canSuggestRelatedSeries = kind === "series" && originalTitle;
-    const expectedYear = String(year);
 
     for (const link of resultContainer?.querySelectorAll("a") ?? []) {
       const linkText = link.textContent.trim();
@@ -168,13 +164,13 @@
       const linkTitle = parseKinogoLinkTitle(linkText);
       if (!byOriginalTitle && !isSameTitle(linkTitle.title, title)) continue;
       const kindInUrl = readKinogoUrlKind(url);
-      if (kind && kindInUrl && kind !== kindInUrl) continue;
+      if (kindInUrl && kind !== kindInUrl) continue;
       seenCandidateUrls.add(url.href);
 
       const yearInUrl = readKinogoUrlYear(url, linkTitle.title);
       const resultYear = linkTitle.year ?? yearInUrl;
-      const hasMatchingYear = !year || resultYear === expectedYear;
-      if (!byOriginalTitle && hasMatchingYear && (!kind || kindInUrl)) {
+      const hasMatchingYear = !year || resultYear === year;
+      if (!byOriginalTitle && hasMatchingYear && kindInUrl) {
         exactUrls.push(url.href);
         continue;
       }
@@ -187,14 +183,14 @@
       if (!response || response.error) throw new Error(response?.error ?? "Не удалось проверить год фильма");
       const filmDocument = new DOMParser().parseFromString(response.html, "text/html");
       const kindOnPage = readKinogoFilmKind(filmDocument);
-      if (kind && kindOnPage && kind !== kindOnPage) continue;
+      if (kindOnPage && kind !== kindOnPage) continue;
 
       const originalTitleOnPage = originalTitle && readKinogoOriginalTitle(filmDocument);
       const hasMatchingOriginalTitle = originalTitleOnPage && isSameTitle(originalTitleOnPage, originalTitle);
       if (byOriginalTitle && !hasMatchingOriginalTitle) continue;
 
       const releaseYear = readKinogoFilmYear(filmDocument);
-      if (!year || (releaseYear ?? resultYear) === expectedYear) {
+      if (!year || (releaseYear ?? resultYear) === year) {
         exactUrls.push(url.href);
       } else if (canSuggestRelatedSeries && releaseYear && hasMatchingOriginalTitle) {
         relatedSeries.push({ href: url.href, releaseYear });
@@ -246,7 +242,7 @@
         return { status: "related", ...onlyRelatedSeries };
       }
       const hasNoResultsMessage = /ничего не найдено|нет результатов|no results/i.test(
-        searchDocument.body?.textContent ?? "",
+        searchDocument.body.textContent,
       );
       if (resultContainer || hasNoResultsMessage) return { status: "not-found" };
       return { status: "unavailable" };

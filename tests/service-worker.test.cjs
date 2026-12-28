@@ -40,27 +40,28 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 test('background fetches the current search route and validates pagination and detail origins', async () => {
   const { sendMessage: handler, requested } = startBackground({ installType: 'normal' });
   const sender = { url: 'https://www.kinopoisk.ru/film/557837/' };
+  const searchRequest = { type: 'fetch-kinogo-search', title: 'Резня', page: 1, origin: 'https://kinogo.media' };
   for (const page of [1, 2]) {
     await new Promise(resolve => {
-      assert.equal(handler({ type: 'fetch-kinogo-search', title: 'Резня', page }, sender, resolve), true);
+      assert.equal(handler({ ...searchRequest, page }, sender, resolve), true);
     });
   }
   assert.deepEqual(requested, [
     'https://kinogo.media/search/%D0%A0%D0%B5%D0%B7%D0%BD%D1%8F',
     'https://kinogo.media/search/%D0%A0%D0%B5%D0%B7%D0%BD%D1%8F/page/2',
   ]);
-  assert.equal(handler({ type: 'fetch-kinogo-search', title: 'Резня', page: 999 }, sender, () => {}), false);
+  assert.equal(handler({ ...searchRequest, page: 999 }, sender, () => {}), false);
   assert.equal(handler({ type: 'fetch-kinogo-film', href: 'https://evil.example/1-film.html' }, sender, () => {}), false);
-  assert.equal(handler({ type: 'fetch-kinogo-search', title: 'Резня' }, { url: 'https://evil.example' }, () => {}), false);
+  assert.equal(handler(searchRequest, { url: 'https://evil.example' }, () => {}), false);
   await new Promise(resolve => {
-    assert.equal(handler({ type: 'fetch-kinogo-search', title: 'Остановись и гори', origin: 'https://kinogo.online' }, sender, resolve), true);
+    assert.equal(handler({ ...searchRequest, title: 'Остановись и гори', origin: 'https://kinogo.online' }, sender, resolve), true);
   });
   assert.equal(requested.at(-1), 'https://kinogo.online/search/%D0%9E%D1%81%D1%82%D0%B0%D0%BD%D0%BE%D0%B2%D0%B8%D1%81%D1%8C%20%D0%B8%20%D0%B3%D0%BE%D1%80%D0%B8');
   await new Promise(resolve => {
     assert.equal(handler({ type: 'fetch-kinogo-film', href: 'https://kinogo.online/serialy/35599-ostanovis-i-gori.html' }, sender, resolve), true);
   });
   assert.equal(requested.at(-1), 'https://kinogo.online/serialy/35599-ostanovis-i-gori.html');
-  assert.equal(handler({ type: 'fetch-kinogo-search', title: 'test', origin: 'https://evil.example' }, sender, () => {}), false);
+  assert.equal(handler({ ...searchRequest, origin: 'https://evil.example' }, sender, () => {}), false);
 });
 
 test('only a development install polls its files and keeps Kinogo snapshots', async () => {
@@ -68,7 +69,11 @@ test('only a development install polls its files and keeps Kinogo snapshots', as
     const isDevelopment = installType === 'development';
     const background = startBackground({ installType });
     await new Promise(resolve => {
-      background.sendMessage({ type: 'fetch-kinogo-search', title: 'Резня' }, { url: 'https://myshows.me/view/1/' }, resolve);
+      background.sendMessage(
+        { type: 'fetch-kinogo-search', title: 'Резня', page: 1, origin: 'https://kinogo.media' },
+        { url: 'https://myshows.me/view/1/' },
+        resolve,
+      );
     });
     await settle();
     assert.equal(background.pollingTimers, isDevelopment ? 1 : 0, installType);

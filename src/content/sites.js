@@ -80,5 +80,5 @@
     );
   }
 
-  globalThis.CinemaSites = { SITES, findSite };
+  globalThis.CinemaSites = { findSite };
 })();
