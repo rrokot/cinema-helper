@@ -336,7 +336,9 @@
     function updateFilmButtons() {
       const film = readFilmPage();
 
-      if (mountedPage?.pageKey !== film?.pageKey) removeFilmButtons();
+      if (mountedPage && (!film || Object.keys(film).some(key => film[key] !== mountedPage.film[key]))) {
+        removeFilmButtons();
+      }
       if (!film?.title) return;
       if (mountedPage) {
         placeFilmButtons(mountedPage.buttons);
@@ -351,14 +353,27 @@
       rutracker.textContent = "Rutracker";
       rutracker.title = "Искать раздачи на Rutracker";
 
-      mountedPage = { pageKey: film.pageKey, buttons: [kinogo, rutracker] };
+      mountedPage = { film, buttons: [kinogo, rutracker] };
+      if (site.id === "kinopoisk") {
+        const searchUrl = new URL("https://myshows.me/search/");
+        searchUrl.searchParams.set("q", film.title);
+        const myshows = createButton(site.id, "cinema-btn--myshows", searchUrl.href);
+        myshows.textContent = "MyShows";
+        myshows.title = "Искать на MyShows";
+        mountedPage.buttons.push(myshows);
+        globalThis.CinemaKinogoLinks.resolveMyShows({
+          title: film.title, year: film.year, series: film.kind === "series", myshows,
+        }).catch(error => log("Не удалось проверить ссылку MyShows", error));
+      }
       placeFilmButtons(mountedPage.buttons);
       checkKinogo(log, film, kinogo);
     }
 
     updateFilmButtons();
     const pageObserver = new MutationObserver(updateFilmButtons);
-    pageObserver.observe(document.documentElement, { childList: true, subtree: true });
+    pageObserver.observe(document.documentElement, {
+      childList: true, subtree: true, characterData: true, attributeFilter: ["href"],
+    });
 
     return function unmount() {
       pageObserver.disconnect();

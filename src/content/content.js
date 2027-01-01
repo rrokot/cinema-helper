@@ -1,5 +1,19 @@
 (async () => {
   const { load, onChange } = globalThis.CinemaSettings;
+  if (globalThis.CinemaKinogo.isMirrorHost(location.hostname)) {
+    let row;
+    const applySelection = ({ enabled }) => {
+      document.documentElement.classList.toggle("cinema-helper-select-text", enabled);
+      if (enabled) row ??= globalThis.CinemaKinogoLinks.mount();
+      else {
+        row?.remove();
+        row = null;
+      }
+    };
+    applySelection(await load());
+    onChange(applySelection);
+    return;
+  }
   const site = globalThis.CinemaSites.findSite(location.hostname);
   if (!site) return;
 

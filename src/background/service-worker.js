@@ -62,7 +62,9 @@ async function fetchKinogoHtml(url, messageType) {
     const response = await fetch(url, { credentials: "omit", signal: controller.signal });
     if (new URL(response.url).origin !== url.origin) throw new Error("Неожиданный адрес ответа Kinogo");
     const html = await response.text();
-    if (html.length <= MAX_RESPONSE_LENGTH) await saveDebugSnapshotInDevelopment(url, response, html, messageType);
+    if (DEBUG_SNAPSHOT_KEYS[messageType] && html.length <= MAX_RESPONSE_LENGTH) {
+      await saveDebugSnapshotInDevelopment(url, response, html, messageType);
+    }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (html.length > MAX_RESPONSE_LENGTH) throw new Error("Слишком большой ответ от Kinogo");
     return html;
@@ -72,7 +74,13 @@ async function fetchKinogoHtml(url, messageType) {
 }
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!message || !isAllowedSender(sender)) return false;
+  if (!message) return false;
+  if (message.type === "fetch-myshows-search" || message.type === "fetch-myshows-detail") {
+    let url;
+    try { url = new URL(sender.url); } catch { return false; }
+    const kinopoiskSearch = message.type === "fetch-myshows-search" && /(^|\.)kinopoisk\.ru$/.test(url.hostname);
+    if (url.protocol !== "https:" || !(kinopoiskSearch || globalThis.CinemaKinogo.isMirrorHost(url.hostname))) return false;
+  } else if (!isAllowedSender(sender)) return false;
   const url = buildRequestUrl(message);
   if (!url) return false;
 

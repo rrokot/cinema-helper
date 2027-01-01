@@ -58,7 +58,7 @@ def render_userscript(project_dir, archive, manifest):
         f"// @downloadURL  {release_url}",
         "// @license      MIT",
         f"// @description  {manifest['description']}",
-        *(f"// @match        {pattern}" for pattern in content_script["matches"]),
+        *(f"// @include      {pattern}" for pattern in content_script["include_globs"]),
         *(f"// @connect      {host}" for host in connect_hosts),
         *(f"// @grant        {grant}" for grant in grants),
         "// @run-at       document-idle",
@@ -68,8 +68,10 @@ def render_userscript(project_dir, archive, manifest):
     ]
     body = [
         '"use strict";',
-        f"GM_addStyle({json.dumps(styles)});",
         archive.read("src/shared/kinogo.js").decode("utf-8").rstrip(),
+        'if (!CinemaKinogo.isMirrorHost(location.hostname) && '
+        '!/(^|\\.)(kinopoisk\\.ru|myshows\\.me)$/.test(location.hostname)) return;',
+        f"GM_addStyle({json.dumps(styles)});",
         (project_dir / "userscript" / "platform.js").read_text(encoding="utf-8").rstrip(),
         *(archive.read(path).decode("utf-8").rstrip() for path in shared_scripts),
     ]

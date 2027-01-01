@@ -293,7 +293,8 @@ test('content scripts put Kinopoisk buttons back when the page replaces its butt
   }
   await new Promise(setImmediate);
   const originalRow = document.querySelector('.styles_buttonsContainer');
-  const [kinogo, rutracker] = originalRow.children;
+  const [kinogo, rutracker, myshows] = originalRow.children;
+  assert.equal(new URL(myshows.href).searchParams.get("q"), "Резня");
   assert.equal(kinogo.href, 'https://kinogo.media/1-reznja.html');
   assert.equal(new URL(rutracker.href).searchParams.get('nm'), 'Резня 2011');
 
@@ -301,7 +302,7 @@ test('content scripts put Kinopoisk buttons back when the page replaces its butt
   originalRow.replaceWith(replacementRow);
   updateAfterMutation();
   updateAfterMutation();
-  assert.deepEqual([...replacementRow.children], [kinogo, rutracker]);
+  assert.deepEqual([...replacementRow.children], [kinogo, rutracker, myshows]);
 });
 
 test('a missing primary result falls back to a mirror and resolves relative links within its section', async () => {
@@ -458,7 +459,7 @@ test('ambiguous matches on one search page are not resolved by a single match on
   assert.deepEqual(requestedPages, [1]);
 });
 
-test('toggling the extension removes and restores buttons without reloading the page', async () => {
+test('MyShows refreshes links during navigation and restores them after toggling', async () => {
   const document = new DOMParser().parseFromString(
     `<html><head><title>Маяк / Beacon (2026)</title></head>
       <body><h1 class="title__main-text">Маяк</h1><div class="RatingInfo"></div></body></html>`,
@@ -467,10 +468,13 @@ test('toggling the extension removes and restores buttons without reloading the 
   let enabled = true;
   let notifyStorageChange;
   let activeObservers = 0;
+  let refreshPage;
+  let finishOldSearch;
   const pageContext = vm.createContext({
     document, URL, DOMParser, console,
     location: { hostname: 'myshows.me', pathname: '/view/425/' },
     MutationObserver: class {
+      constructor(callback) { refreshPage = callback; }
       observe() { activeObservers++; }
       disconnect() { activeObservers--; }
     },
@@ -480,7 +484,12 @@ test('toggling the extension removes and restores buttons without reloading the 
         local: { async get() { return {}; }, async set() {} },
         onChanged: { addListener(callback) { notifyStorageChange = callback; } },
       },
-      runtime: { async sendMessage() { return { html: '<html><body><div id="dle-content"></div></body></html>' }; } },
+      runtime: { async sendMessage(message) {
+        if (message.title === 'Маяк' && !finishOldSearch) {
+          return new Promise(resolve => { finishOldSearch = resolve; });
+        }
+        return { html: '<html><body><div id="dle-content"></div></body></html>' };
+      } },
     },
   });
   const manifest = JSON.parse(fs.readFileSync('manifest.json', 'utf8'));
@@ -500,6 +509,22 @@ test('toggling the extension removes and restores buttons without reloading the 
 
   await new Promise(setImmediate);
   assert.deepEqual(countPageElements(), { rows: 1, buttons: 2, activeObservers: 1 });
+  const canonical = document.createElement('link');
+  canonical.setAttribute('rel', 'canonical');
+  canonical.setAttribute('href', 'https://myshows.me/view/425/');
+  document.head.append(canonical);
+  pageContext.location.pathname = '/view/426/';
+  refreshPage();
+  assert.equal(document.querySelector('.cinema-btn'), null);
+  canonical.setAttribute('href', 'https://myshows.me/view/426/');
+  refreshPage();
+  document.querySelector('h1').firstChild.data = 'Орбита';
+  document.title = 'Орбита (2025)';
+  refreshPage();
+  finishOldSearch({ html: '<div id="dle-content"></div>' });
+  await new Promise(setImmediate);
+  assert.equal(new URL(document.querySelector('.cinema-btn--rutracker').href).searchParams.get('nm'), 'Орбита 2025');
+  assert.match(decodeURIComponent(document.querySelector('.cinema-btn--kinogo').href), /Орбита/);
   await setEnabled(false);
   assert.deepEqual(countPageElements(), { rows: 0, buttons: 0, activeObservers: 0 });
   assert.equal(document.documentElement.classList.contains('cinema-helper'), false);

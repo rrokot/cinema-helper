@@ -20,6 +20,16 @@
   }
 
   function buildRequestUrl({ type, title, page, href, origin }) {
+    if (type === "fetch-myshows-search") {
+      if (typeof title !== "string" || !title.trim() || title.length > MAX_SEARCH_TITLE_LENGTH) return null;
+      const url = new URL("https://myshows.me/search/");
+      url.searchParams.set("q", title);
+      return url;
+    }
+    if (type === "fetch-myshows-detail") {
+      return typeof href === "string" && /^\/(?:view|movie)\/\d+\/$/.test(href)
+        ? new URL(href, "https://myshows.me") : null;
+    }
     if (type === "fetch-kinogo-film") {
       const filmUrl = parseAllowedUrl(href);
       if (!filmUrl || !FILM_PATH.test(filmUrl.pathname)) return null;
@@ -38,6 +48,7 @@
   }
 
   globalThis.CinemaKinogo = {
+    isMirrorHost: hostname => /(?:^|\.)kinogo[a-z0-9-]*\.[a-z0-9.-]+$/i.test(hostname),
     PRIMARY_ORIGIN,
     FALLBACK_ORIGIN,
     FILM_PATH,

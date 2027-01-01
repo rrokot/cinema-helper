@@ -35,8 +35,15 @@
 
         const unmount = mount(context, {
           readFilmPage() {
-            const [, pageType, myShowsId] = location.pathname.match(/^\/(view|movie)\/(\d+)/) ?? [];
+            const route = /^\/(view|movie)\/(\d+)(?:\/|$)/;
+            const [, pageType, myShowsId] = location.pathname.match(route) ?? [];
             if (!myShowsId) return null;
+            const pageKey = `${pageType}/${myShowsId}`;
+            const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute("href");
+            if (canonical) {
+              const canonicalRoute = new URL(canonical, "https://myshows.me").pathname.match(route);
+              if (!canonicalRoute || canonicalRoute[1] !== pageType || canonicalRoute[2] !== myShowsId) return null;
+            }
 
             const heading = document.querySelector("h1.title__main-text, h1");
             const { title, year: headingYear } = splitTitleYear(heading?.textContent ?? "");
@@ -46,7 +53,7 @@
             const kinopoiskId = kinopoiskLink?.href.match(/kinopoisk\.ru\/(?:film|series)\/(\d+)/)?.[1] ?? null;
 
             return {
-              pageKey: `${pageType}/${myShowsId}`,
+              pageKey,
               kinopoiskId,
               title,
               kind: pageType === "view" ? "series" : "film",

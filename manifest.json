@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Cinema Helper",
-  "version": "0.2.4",
+  "version": "0.2.16",
   "description": "Добавляет кнопки Kinogo и Rutracker на страницы фильмов и сериалов на сайтах Кинопоиск и MyShows.",
   "permissions": ["storage"],
-  "host_permissions": ["https://kinogo.media/*", "https://kinogo.online/*"],
+  "host_permissions": ["https://kinogo.media/*", "https://kinogo.online/*", "https://myshows.me/*"],
   "background": {
     "service_worker": "src/background/service-worker.js",
     "scripts": [
@@ -16,13 +16,19 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://*.kinopoisk.ru/*", "https://*.myshows.me/*"],
+      "matches": ["https://*/*"],
+      "include_globs": [
+        "https://kinopoisk.ru/*", "https://*.kinopoisk.ru/*",
+        "https://myshows.me/*", "https://*.myshows.me/*",
+        "https://kinogo*.*/*", "https://*.kinogo*.*/*"
+      ],
       "js": [
         "src/shared/webextension.js",
         "src/shared/settings.js",
         "src/shared/kinogo.js",
         "src/content/film-buttons.js",
         "src/content/sites.js",
+        "src/content/kinogo-links.js",
         "src/content/content.js"
       ],
       "css": ["src/content/content.css"],
